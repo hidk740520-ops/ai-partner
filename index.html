@@ -164,7 +164,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--glow2);outline-
   <div class="btns"><button class="btn" id="clrHist">清除對話紀錄</button></div>
   <div class="dim">只清對話，記憶和任務會保留。</div>
  </div>
- <div class="dim" style="text-align:center">AI 夥伴 v2（2026-12-07）</div>
+ <div class="dim" style="text-align:center">AI 夥伴 v2.1（2026-12-07）</div>
 </div>
 <div class="toast" id="toast"></div>
 </div>
@@ -205,25 +205,38 @@ $("#taskAdd").onclick=()=>{if(addTask($("#taskIn").value))$("#taskIn").value=""}
 $("#memAdd").onclick=()=>{if(addMem($("#memIn").value))$("#memIn").value=""};
 
 /* ---------- Gemini ---------- */
-async function gem(body){
- if(!S.cfg.key){const e=new Error("nokey");e.code="nokey";throw e}
+const FALLBACK_MODEL="gemini-3.5-flash-lite";
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function gem1(model,body){
  let r;
- try{r=await fetch(API+encodeURIComponent(S.cfg.model||DEF_MODEL)+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":S.cfg.key},body:JSON.stringify(body)})}
+ try{r=await fetch(API+encodeURIComponent(model)+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":S.cfg.key},body:JSON.stringify(body)})}
  catch(e){const x=new Error("net");x.code="net";throw x}
  const j=await r.json().catch(()=>({}));
  if(!r.ok){const e=new Error((j.error&&j.error.message)||("HTTP "+r.status));e.status=r.status;throw e}
  return j}
+async function gem(body){
+ if(!S.cfg.key){const e=new Error("nokey");e.code="nokey";throw e}
+ const main=S.cfg.model||DEF_MODEL;
+ const models=main===FALLBACK_MODEL?[main]:[main,FALLBACK_MODEL];
+ let last;
+ for(const m of models){
+  for(let t=0;t<2;t++){
+   try{const j=await gem1(m,body);if(m!==main)toast("主模型忙線，已改用備用模型");return j}
+   catch(e){last=e;const busy=e.status>=500||e.status===429;if(!busy)throw e;await sleep(1200)}
+  }
+ }
+ throw last}
 function errMsg(e){
  if(e.code==="nokey")return "還沒設定 Gemini API Key，請按右上角 ⚙ 填入。";
  if(e.code==="net")return "網路連不上，請確認手機有網路再試一次。";
  const m=String(e.message||"");
- if(e.status===429)return "免費額度暫時用完，或問得太頻繁，請等一下再試。";
+ if(e.status===429)return "免費額度暫時用完，或問得太頻繁，請等一下再試（代碼 429）。";
  if(e.status===400&&/api key/i.test(m))return "API Key 不正確，請到設定重新貼上。";
  if(e.status===400&&/search|grounding/i.test(m))return "Google 搜尋需要付費帳單，請到設定取消勾選「使用 Google 搜尋」。";
  if(e.status===403)return "這把 API Key 沒有權限，請確認 Key 是否正確。";
  if(e.status===404)return "找不到模型「"+S.cfg.model+"」，請到設定確認模型名稱。";
- if(e.status>=500)return "Google 那邊暫時忙線，請稍後再試。";
- return "出了點問題："+m}
+ if(e.status>=500)return "Google 那邊暫時忙線，重試和備用模型也失敗了，請稍後再試（代碼 "+e.status+"）。";
+ return "出了點問題（代碼 "+(e.status||"?")+"）："+m}
 function partsText(parts){return (parts||[]).filter(p=>typeof p.text==="string"&&!p.thought).map(p=>p.text).join("").trim()}
 function cleanText(t){return t.replace(/\*\*|__|`+/g,"").replace(/^#+\s*/gm,"").replace(/^\s*[\*\-]\s+/gm,"・")}
 function trimHist(h,n){let a=h.slice(-n);while(a.length&&!(a[0].role==="user"&&a[0].parts&&a[0].parts.some(p=>typeof p.text==="string")))a.shift();return a}
