@@ -156,6 +156,9 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--glow2);outline-
   <label for="cfgModel">模型名稱</label>
   <input type="text" id="cfgModel" autocomplete="off" autocapitalize="off" spellcheck="false">
   <div class="dim" style="margin-top:6px">預設 gemini-3.8-flash。若 Google 改版、出現「找不到模型」，在這裡改名稱即可。</div>
+  <label for="cfgVoice">語音辨識方式</label>
+  <select id="cfgVoice" style="width:100%;background:var(--bg);border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:10px;font-size:16px"><option value="gemini">Gemini 辨識（推薦，穩定）</option><option value="iphone">iPhone 內建辨識（較快，但常卡住）</option></select>
+  <div class="dim" style="margin-top:6px">Gemini 辨識：錄完音交給 Gemini 轉文字，多 1～3 秒但不會卡。</div>
   <div class="chk"><input type="checkbox" id="cfgSearch"><label for="cfgSearch" style="margin:0">研究時使用 Google 搜尋</label></div>
   <div class="dim" style="margin-top:6px">免費方案不能用 Google 搜尋，要開啟付費帳單才行，建議先不要勾。</div>
   <div class="btns"><button class="btn pri" id="setSave">儲存</button></div>
@@ -170,7 +173,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--glow2);outline-
   <div class="btns"><button class="btn" id="clrHist">清除對話紀錄</button></div>
   <div class="dim">只清對話，記憶和任務會保留。</div>
  </div>
- <div class="dim" style="text-align:center">AI 夥伴 v2.6（2026-12-07）</div>
+ <div class="dim" style="text-align:center">AI 夥伴 v2.8（2026-12-07）</div>
 </div>
 <div class="toast" id="toast"></div>
 </div>
@@ -485,25 +488,75 @@ function start(){if(S.busy||rec)return;
  rec.onaudiostart=()=>hint("收音中…請說話（再點一下結束）");
  rec.onspeechstart=()=>hint("聽到聲音了…");
  rec.onresult=e=>{let t="";for(const r of e.results){t+=r[0].transcript;if(r.isFinal)gotFinal=true}got=t;hint("「"+t+"」");
-  clearTimeout(wd);wd=setTimeout(()=>{if(rec&&got.trim()){try{rec.stop()}catch(x){}}},1800)};
+  clearTimeout(wd);wd=setTimeout(()=>{if(rec&&got.trim())stopRec()},1800)};
  rec.onerror=e=>{const c=e.error||"";if(c==="aborted")return;
   hint((c==="not-allowed"||c==="service-not-allowed")?"請到 iPhone 設定允許 Safari 使用麥克風與語音辨識（"+c+"）":c==="no-speech"?"沒聽到聲音，請再點一下重新說（no-speech）":c==="network"?"語音辨識需要網路，請確認連線（network）":"沒聽清楚，再試一次（"+c+"）")};
  rec.onend=()=>{clearTimeout(wd);rec=null;stopUI();const t=got.trim();got="";
   if(t){hint(IDLE);ask(t,true)}else if(/收音中|聽到聲音/.test($("#hint").textContent))hint("沒收到辨識結果，請再點一下試試（no-result）")};
  try{rec.start();$("#mic").classList.add("rec");orb("listen");hint("啟動麥克風…");
-  clearTimeout(wd);wd=setTimeout(()=>{if(rec){try{rec.stop()}catch(x){}}},15000)}
+  clearTimeout(wd);wd=setTimeout(()=>{if(rec)stopRec()},15000)}
  catch(e){rec=null;stopUI();hint("語音辨識無法啟動，請再試一次（"+(e&&e.name||"start")+"）")}}
 function stopUI(){$("#mic").classList.remove("rec");if(!S.busy)orb("")}
+/* ---------- 錄音 → Gemini 辨識（不靠 iPhone 語音辨識） ---------- */
+const G={on:false};
+function b64(buf){const u=new Uint8Array(buf);let s="";for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));return btoa(s)}
+function toWav(chunks,rate){let n=0;chunks.forEach(c=>n+=c.length);const all=new Float32Array(n);let o=0;chunks.forEach(c=>{all.set(c,o);o+=c.length});
+ const tr=16000,ratio=rate/tr,len=Math.floor(all.length/ratio),pcm=new Int16Array(len);
+ for(let i=0;i<len;i++){const a=Math.floor(i*ratio),b=Math.min(all.length,Math.floor((i+1)*ratio));let sum=0;for(let j=a;j<b;j++)sum+=all[j];const v=Math.max(-1,Math.min(1,sum/Math.max(1,b-a)));pcm[i]=v<0?v*0x8000:v*0x7fff}
+ const buf=new ArrayBuffer(44+pcm.length*2),d=new DataView(buf);const w=(o,t)=>{for(let i=0;i<t.length;i++)d.setUint8(o+i,t.charCodeAt(i))};
+ w(0,"RIFF");d.setUint32(4,36+pcm.length*2,true);w(8,"WAVE");w(12,"fmt ");d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,1,true);d.setUint32(24,tr,true);d.setUint32(28,tr*2,true);d.setUint16(32,2,true);d.setUint16(34,16,true);w(36,"data");d.setUint32(40,pcm.length*2,true);
+ new Int16Array(buf,44).set(pcm);return buf}
+async function gStart(){
+ if(S.busy||G.on)return;
+ if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){toast("這個瀏覽器不能錄音，請改用鍵盤");return}
+ if(!S.cfg.key){openSet();toast("請先填 Gemini API Key");return}
+ if(window.speechSynthesis)speechSynthesis.cancel();
+ const C=window.AudioContext||window.webkitAudioContext;let ctx;try{ctx=new C()}catch(e){toast("無法啟動音訊");return}
+ G.on=true;G.ctx=ctx;G.chunks=[];G.heard=false;G.t0=Date.now();G.last=0;G.floor=0;G.nf=0;
+ $("#mic").classList.add("rec");orb("listen");hint("啟動麥克風…");
+ try{G.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})}
+ catch(e){gClean();hint(e&&e.name==="NotAllowedError"?"請允許 AI 夥伴使用麥克風（NotAllowed）":"麥克風打不開（"+(e&&e.name||"err")+"）");return}
+ if(!G.on){gClean();return}
+ try{await ctx.resume()}catch(e){}
+ const src=ctx.createMediaStreamSource(G.stream),pr=ctx.createScriptProcessor(4096,1,1);G.src=src;G.pr=pr;
+ pr.onaudioprocess=e=>{if(!G.on)return;const x=e.inputBuffer.getChannelData(0);G.chunks.push(new Float32Array(x));
+  let q=0;for(let i=0;i<x.length;i+=4)q+=x[i]*x[i];const rms=Math.sqrt(q/(x.length/4));const now=Date.now();
+  if(now-G.t0<400){G.floor+=rms;G.nf++;return}
+  const thr=Math.max(0.012,(G.nf?G.floor/G.nf:0)*2.5);
+  if(rms>thr){if(!G.heard)hint("聽到了…說完停一下就會送出");G.heard=true;G.last=now}
+  if(G.heard&&now-G.last>1400)gStop(true);
+  else if(!G.heard&&now-G.t0>8000)gStop(false,"沒聽到聲音，再點一下重新說");
+  else if(now-G.t0>40000)gStop(true)};
+ src.connect(pr);pr.connect(ctx.destination);
+ hint("收音中…請說話（再點一下立即送出）")}
+function gClean(){G.on=false;try{G.pr&&(G.pr.onaudioprocess=null,G.pr.disconnect())}catch(e){}try{G.src&&G.src.disconnect()}catch(e){}
+ try{G.stream&&G.stream.getTracks().forEach(t=>t.stop())}catch(e){}try{G.ctx&&G.ctx.close()}catch(e){}
+ G.pr=G.src=G.stream=G.ctx=null;stopUI()}
+async function gStop(send,msg){if(!G.on)return;const chunks=G.chunks,rate=G.ctx?G.ctx.sampleRate:48000,heard=G.heard;gClean();
+ if(!send||!chunks.length){hint(msg||IDLE);return}
+ if(!heard){hint("沒聽到聲音，再點一下重新說");return}
+ hint("辨識中…");orb("think");
+ try{const data=b64(toWav(chunks,rate));
+  const body={contents:[{role:"user",parts:[{inlineData:{mimeType:"audio/wav",data}},{text:"把這段語音逐字轉成繁體中文文字（台灣用語）。只輸出聽到的內容，不要回答問題、不要加任何說明或引號。如果沒有清楚的人聲，只輸出：（無）"}]}]};
+  let j;try{j=await gem1(FALLBACK_MODEL,body)}catch(e){if(e.status===400||e.status===401||e.status===403)throw e;j=await gem1(S.cfg.model||DEF_MODEL,body)}
+  const c=j.candidates&&j.candidates[0];const t=(partsText(c&&c.content&&c.content.parts)||"").replace(/^[「"]|[」"]$/g,"").trim();
+  orb("");
+  if(!t||/^[（(]無[)）]$/.test(t)){hint("沒聽清楚，再點一下重新說");return}
+  hint(IDLE);ask(t,true)}
+ catch(e){orb("");hint("辨識失敗："+errMsg(e))}}
 const m=$("#mic");
-m.addEventListener("click",e=>{e.preventDefault();if(rec){hint("處理中…");try{rec.stop()}catch(x){}}else start()});
+function forceEnd(){if(!rec)return;const r=rec;rec=null;try{r.onend=null;r.abort()}catch(x){}clearTimeout(wd);stopUI();const t=got.trim();got="";
+ if(t){hint(IDLE);ask(t,true)}else hint("語音辨識沒有回應（no-end），可改用鍵盤上的 🎤 聽寫")}
+function stopRec(){if(!rec)return;hint("處理中…");try{rec.stop()}catch(x){}setTimeout(()=>{if(rec)forceEnd()},2500)}
+m.addEventListener("click",e=>{e.preventDefault();if((S.cfg.voice||"gemini")==="gemini"){if(G.on)gStop(true);else gStart()}else{if(rec)stopRec();else start()}});
 m.addEventListener("contextmenu",e=>e.preventDefault());
 
 /* ---------- 設定 / 備份 ---------- */
-function openSet(){$("#cfgKey").value=S.cfg.key||"";$("#cfgModel").value=S.cfg.model||DEF_MODEL;$("#cfgSearch").checked=!!S.cfg.search;$("#cfgShow").checked=false;$("#cfgKey").type="password";$("#setModal").classList.add("on")}
+function openSet(){$("#cfgKey").value=S.cfg.key||"";$("#cfgModel").value=S.cfg.model||DEF_MODEL;$("#cfgSearch").checked=!!S.cfg.search;$("#cfgVoice").value=S.cfg.voice||"gemini";$("#cfgShow").checked=false;$("#cfgKey").type="password";$("#setModal").classList.add("on")}
 function closeSet(){$("#setModal").classList.remove("on")}
 $("#gear").onclick=openSet;$("#setClose").onclick=closeSet;
 $("#cfgShow").onchange=e=>{$("#cfgKey").type=e.target.checked?"text":"password"};
-$("#setSave").onclick=()=>{unlockTTS();S.cfg.key=$("#cfgKey").value.trim();S.cfg.model=$("#cfgModel").value.trim()||DEF_MODEL;S.cfg.search=$("#cfgSearch").checked;setJ("aip_cfg",S.cfg);resMode();closeSet();toast(S.cfg.key?"設定已儲存":"已儲存，但還沒填 API Key")};
+$("#setSave").onclick=()=>{unlockTTS();S.cfg.key=$("#cfgKey").value.trim();S.cfg.model=$("#cfgModel").value.trim()||DEF_MODEL;S.cfg.search=$("#cfgSearch").checked;S.cfg.voice=$("#cfgVoice").value;setJ("aip_cfg",S.cfg);resMode();closeSet();toast(S.cfg.key?"設定已儲存":"已儲存，但還沒填 API Key")};
 $("#expBtn").onclick=async()=>{
  const data={app:"AI夥伴",v:2,at:new Date().toISOString(),tasks:S.tasks,mems:S.mems,hist:S.hist};
  const d=new Date(),p=n=>String(n).padStart(2,"0");
