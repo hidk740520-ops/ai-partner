@@ -164,7 +164,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--glow2);outline-
   <div class="btns"><button class="btn" id="clrHist">清除對話紀錄</button></div>
   <div class="dim">只清對話，記憶和任務會保留。</div>
  </div>
- <div class="dim" style="text-align:center">AI 夥伴 v2.4（2026-12-07）</div>
+ <div class="dim" style="text-align:center">AI 夥伴 v2.5（2026-12-07）</div>
 </div>
 <div class="toast" id="toast"></div>
 </div>
@@ -250,16 +250,40 @@ function nowTW(){try{return new Date().toLocaleString("zh-TW",{timeZone:"Asia/Ta
 function sysText(){
  return "你是「AI 夥伴」，使用者的專屬語音助手，叫他「兄弟」。一律使用繁體中文，語氣像親近的夥伴，回答精簡口語、適合朗讀，不要使用 Markdown 符號。"+
  "你可以用工具新增任務、完成任務、記住事情。使用者要你記住或新增任務時，必須呼叫工具，不要只口頭答應。"+
- "你目前不能上網搜尋即時資料、不能做圖、不能控制電腦；被要求時誠實說還沒接上，可以建議他到「研究」分頁。不知道的事不要編造。"+
+ "你可以用 get_weather 查天氣（免費）。問到天氣一律呼叫工具，用口語簡短說重點（氣溫、會不會下雨、要不要帶傘）。除了天氣，你目前不能上網搜尋即時資料、不能做圖、不能控制電腦；被要求時誠實說還沒接上，可以建議他到「研究」分頁。不知道的事不要編造。"+
  "\n\n【現在時間】"+nowTW()+
  "\n\n【已存記憶】\n"+(S.mems.slice(-60).map(m=>"・"+m.t).join("\n")||"（無）")+
  "\n\n【目前任務】\n"+(S.tasks.map(t=>(t.done?"[完成] ":"[待辦] ")+t.title).join("\n")||"（無）")}
+/* ---------- 天氣（Open-Meteo，免費免 Key） ---------- */
+const WMO={0:"晴",1:"大致晴朗",2:"局部多雲",3:"陰",45:"霧",48:"霧淞",51:"毛毛雨",53:"毛毛雨",55:"較大毛毛雨",56:"凍毛毛雨",57:"凍毛毛雨",61:"小雨",63:"中雨",65:"大雨",66:"凍雨",67:"凍雨",71:"小雪",73:"中雪",75:"大雪",77:"雪粒",80:"短暫陣雨",81:"陣雨",82:"強陣雨",85:"陣雪",86:"強陣雪",95:"雷雨",96:"雷雨伴冰雹",99:"強雷雨伴冰雹"};
+async function getJSON(u){const r=await fetch(u);if(!r.ok)throw new Error("HTTP "+r.status);return r.json()}
+function myPos(){return new Promise((ok,no)=>{if(!navigator.geolocation)return no(new Error("nogeo"));navigator.geolocation.getCurrentPosition(p=>ok({lat:p.coords.latitude,lon:p.coords.longitude,name:"目前位置"}),e=>no(new Error("geo:"+e.code)),{timeout:10000,maximumAge:600000})})}
+async function findPlace(q){
+ const tries=[q,q.replace(/[市縣區鄉鎮]$/,""),q.replace(/^台/,"臺"),q.replace(/^臺/,"台")];
+ for(const t of [...new Set(tries)]){if(!t)continue;
+  const j=await getJSON("https://geocoding-api.open-meteo.com/v1/search?count=1&language=zh&name="+encodeURIComponent(t));
+  if(j.results&&j.results.length){const r=j.results[0];return {lat:r.latitude,lon:r.longitude,name:[r.name,r.admin1,r.country].filter(Boolean).join("，")}}}
+ return null}
+async function weather(place){
+ let loc=null;
+ try{loc=place?await findPlace(place):await myPos()}catch(e){if(!place)return "拿不到手機定位（"+e.message+"），請使用者說出地名，或到 iPhone 設定允許定位";throw e}
+ if(!loc)return "找不到「"+place+"」這個地點，請換個說法（例如城市名）";
+ const u="https://api.open-meteo.com/v1/forecast?latitude="+loc.lat+"&longitude="+loc.lon+"&timezone=auto&forecast_days=2"+
+  "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,precipitation,wind_speed_10m"+
+  "&hourly=temperature_2m,precipitation_probability,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max";
+ const j=await getJSON(u);const c=j.current||{};
+ const now=c.time||"";let i=(j.hourly.time||[]).findIndex(t=>t>=now);if(i<0)i=0;
+ const hrs=[];for(let k=i;k<Math.min(i+12,j.hourly.time.length);k+=2)hrs.push(j.hourly.time[k].slice(11,16)+" "+Math.round(j.hourly.temperature_2m[k])+"度 "+(WMO[j.hourly.weather_code[k]]||"")+" 降雨機率"+j.hourly.precipitation_probability[k]+"%");
+ const d=j.daily;const days=d.time.map((t,k)=>t+"："+(WMO[d.weather_code[k]]||"")+"，"+Math.round(d.temperature_2m_min[k])+"～"+Math.round(d.temperature_2m_max[k])+"度，降雨機率最高"+d.precipitation_probability_max[k]+"%");
+ return JSON.stringify({地點:loc.name,現在:{時間:now,天氣:WMO[c.weather_code]||"",氣溫:c.temperature_2m,體感:c.apparent_temperature,濕度:c.relative_humidity_2m,雨量mm:c.precipitation,風速kmh:c.wind_speed_10m},接下來12小時:hrs,今明兩天:days,來源:"Open-Meteo"})}
 const TOOLS=[{functionDeclarations:[
  {name:"add_task",description:"新增一則待辦任務",parameters:{type:"object",properties:{title:{type:"string",description:"任務內容"}},required:["title"]}},
  {name:"complete_task",description:"把含有關鍵字的待辦任務標為完成",parameters:{type:"object",properties:{keyword:{type:"string",description:"任務中的關鍵字"}},required:["keyword"]}},
+ {name:"get_weather",description:"查詢天氣預報（現在、接下來12小時、今明兩天）。使用者沒說地點就不要填 place，會用手機定位。",parameters:{type:"object",properties:{place:{type:"string",description:"地名，例如 台北、新北市板橋；沒說就留空"}}}},
  {name:"remember",description:"把一件關於使用者的事存入長期記憶",parameters:{type:"object",properties:{fact:{type:"string",description:"要記住的事，一句話"}},required:["fact"]}}
 ]}];
-function runTool(name,a){
+async function runTool(name,a){
+ if(name==="get_weather"){try{const r=await weather((a.place||"").trim());bubble("act","☁ 已查天氣");return r}catch(e){return "查天氣失敗："+e.message}}
  if(name==="add_task"){if(addTask(a.title)){bubble("act","✓ 已新增任務："+a.title);return "已新增"}return "內容是空的"}
  if(name==="complete_task"){const k=String(a.keyword||"");const t=S.tasks.find(x=>!x.done&&k&&x.title.includes(k));if(!t)return "找不到含有「"+k+"」的待辦任務";t.done=true;save();renderTasks();bubble("act","✓ 已完成："+t.title);return "已完成："+t.title}
  if(name==="remember"){if(addMem(a.fact)){bubble("act","✓ 已記住："+a.fact);return "已記住"}return "這件事已經記過了"}
@@ -284,7 +308,8 @@ async function ask(text,voice){
    const parts=c.content.parts;S.hist.push({role:"model",parts});
    const calls=parts.filter(p=>p.functionCall);
    if(!calls.length){out=partsText(parts);break}
-   S.hist.push({role:"user",parts:calls.map(p=>{const fc=p.functionCall;const fr={name:fc.name,response:{result:runTool(fc.name,fc.args||{})}};if(fc.id)fr.id=fc.id;return {functionResponse:fr}})});
+   const frs=[];for(const p of calls){const fc=p.functionCall;const fr={name:fc.name,response:{result:await runTool(fc.name,fc.args||{})}};if(fc.id)fr.id=fc.id;frs.push({functionResponse:fr})}
+   S.hist.push({role:"user",parts:frs});
   }
   out=cleanText(out||"好，已處理。");a.textContent=out;orb("");
   S.since++;saveHist();
