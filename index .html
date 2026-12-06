@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>AI 夥伴</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="AI 夥伴">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#050b16">
+<style>
+:root{--bg:#050b16;--panel:#0b1628;--line:#1c3150;--ink:#e8f1ff;--dim:#8ea3c0;--glow:#4da3ff;--glow2:#9fd0ff;--ok:#4ade80;--bad:#f87171;color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*,*::before,*::after{box-sizing:inherit}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;-webkit-tap-highlight-color:transparent}
+#app{height:100%;display:flex;flex-direction:column;max-width:480px;margin:0 auto;position:relative;background:radial-gradient(120% 60% at 50% 20%,#0f2447 0%,var(--bg) 70%)}
+header{display:flex;align-items:center;justify-content:space-between;padding:10px 18px;font-size:18px;font-weight:600;letter-spacing:.1em}
+header button{background:none;border:0;color:var(--ink);font-size:22px;width:36px;height:36px}
+main{flex:1;min-height:0;overflow-y:auto;padding:0 16px}
+.view{display:none;height:100%}.view.on{display:flex;flex-direction:column}
+.hello{text-align:center;margin:8px 0 0}
+.hello h1{font-size:30px;margin:6px 0;text-shadow:0 0 18px var(--glow)}
+.hello p{margin:0;color:var(--dim)}
+.orbwrap{display:flex;justify-content:center;margin:14px 0 6px;transition:all .3s}
+.orb{width:150px;height:150px;border-radius:50%;position:relative;background:radial-gradient(circle at 35% 28%,#5b6b80 0%,#222c3a 35%,#07090d 80%);box-shadow:0 0 40px rgba(77,163,255,.35),inset -10px -14px 30px #000;transition:box-shadow .3s,transform .3s}
+.orb i{position:absolute;top:56px;width:32px;height:9px;border-radius:50%;background:var(--glow2);box-shadow:0 0 14px var(--glow),0 0 30px var(--glow);transform:skewY(12deg)}
+.orb i:first-child{left:34px}.orb i:last-child{right:30px;transform:skewY(-10deg)}
+.orb.listen{box-shadow:0 0 70px rgba(77,163,255,.9),inset -10px -14px 30px #000;transform:scale(1.06)}
+.orb.think i{animation:blink .9s infinite}
+.orb.talk{animation:talk 1s ease-in-out infinite}
+@keyframes blink{50%{opacity:.25}}
+@keyframes talk{50%{transform:scale(1.04)}}
+@media (prefers-reduced-motion:reduce){.orb.think i,.orb.talk{animation:none}}
+.chat.has .hello p{display:none}
+.chat.has .orb{width:76px;height:76px}.chat.has .orb i{top:28px;width:16px;height:5px}.chat.has .orb i:first-child{left:17px}.chat.has .orb i:last-child{right:15px}
+.chat.has .hello h1{font-size:20px}
+.status{display:flex;align-items:center;gap:10px;border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:10px 12px;font-size:14px;margin:8px 0}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--bad);flex:none}.dot.ok{background:var(--ok)}
+.chips{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0}
+.chip{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:22px;padding:11px 10px;font-size:14px;text-align:left}
+.log{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:6px 0}
+.msg{max-width:86%;padding:9px 13px;border-radius:16px;font-size:15px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
+.msg.u{align-self:flex-end;background:#16407a}.msg.a{align-self:flex-start;background:var(--panel);border:1px solid var(--line)}
+.msg.act{align-self:center;font-size:12.5px;color:var(--ok);background:none;padding:2px}
+.msg.err{color:var(--bad)}
+.dock{padding:6px 16px 4px;text-align:center}
+.typebar{display:none;gap:8px;margin-bottom:8px}.typebar.on{display:flex}
+.typebar input{flex:1;background:var(--panel);border:1px solid var(--line);color:var(--ink);border-radius:20px;padding:10px 14px;font-size:16px;min-width:0}
+.typebar button{background:var(--glow);color:#021;border:0;border-radius:20px;padding:0 16px;font-weight:600}
+.mic{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.sm{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-size:18px}
+.big{width:72px;height:72px;border-radius:50%;border:3px solid var(--glow2);background:rgba(77,163,255,.12);color:var(--ink);font-size:30px;box-shadow:0 0 24px rgba(77,163,255,.5);touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.big.rec{background:var(--glow);color:#021}
+.hint{font-size:13px;color:var(--dim);margin-top:6px;min-height:18px}
+nav{display:flex;border-top:1px solid var(--line);background:var(--panel);margin:0 10px 6px;border-radius:18px}
+nav button{flex:1;background:none;border:0;color:var(--dim);padding:9px 0;font-size:12.5px}
+nav button b{display:block;font-size:19px;font-weight:400}
+nav button.on{color:var(--glow2)}
+.card{border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:12px;margin:8px 0;font-size:15px;line-height:1.5}
+.row{display:flex;align-items:center;gap:10px;justify-content:space-between}
+.row button{background:none;border:0;color:var(--dim);font-size:18px}
+.done span{text-decoration:line-through;color:var(--dim)}
+.h2{font-size:17px;margin:12px 0 4px}
+.dim{color:var(--dim);font-size:13.5px}
+.tag{font-size:11px;color:var(--glow2);border:1px solid var(--line);border-radius:8px;padding:0 5px;margin-left:6px;white-space:nowrap}
+.add{display:flex;gap:8px;margin:8px 0}.add input{flex:1;background:var(--panel);border:1px solid var(--line);color:var(--ink);border-radius:12px;padding:10px;font-size:16px;min-width:0}.add button{background:var(--glow);border:0;border-radius:12px;padding:0 16px;font-weight:600;color:#021}
+.btn{background:var(--panel);border:1px solid var(--line);color:var(--ink);border-radius:12px;padding:10px 12px;font-size:14px}
+.btn.pri{background:var(--glow);color:#021;border:0;font-weight:600}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+#resOut{white-space:pre-wrap;word-break:break-word}
+#resSrc a{color:var(--glow2);display:block;margin:4px 0;font-size:13.5px;word-break:break-all}
+.toast{position:absolute;left:50%;top:70px;transform:translateX(-50%);background:#16407a;padding:8px 14px;border-radius:14px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .25s;max-width:86%;text-align:center;z-index:30;top:auto;bottom:150px}.toast.on{opacity:1}
+.modal{position:absolute;inset:0;background:rgba(2,6,14,.86);display:none;z-index:20;overflow-y:auto;padding:16px}
+.modal.on{display:block}
+.modal .card{margin:0 0 10px}
+.modal label{display:block;font-size:14px;margin:10px 0 4px}
+.modal input[type=text],.modal input[type=password]{width:100%;background:var(--bg);border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:10px;font-size:16px}
+.chk{display:flex;gap:8px;align-items:center;font-size:14px;margin-top:10px}
+button:focus-visible,input:focus-visible{outline:2px solid var(--glow2);outline-offset:2px}
+</style>
+</head>
+<body>
+<div id="app">
+<header><button id="menu" aria-label="回首頁">☰</button><span>AI 夥伴</span><button id="gear" aria-label="設定">⚙</button></header>
+<main>
+<section class="view on" id="v-home">
+ <div class="chat" id="chatBox" style="display:flex;flex-direction:column;height:100%">
+  <div class="hello"><h1>兄弟，我在。</h1><p>今天想聊什麼？</p></div>
+  <div class="orbwrap"><div class="orb" id="orb"><i></i><i></i></div></div>
+  <div class="log" id="log"></div>
+  <div id="homeExtra">
+   <div class="status" id="nodeStatus"><span class="dot"></span><span>執行節點尚未連線（A、B 電腦）</span></div>
+   <div class="chips">
+    <button class="chip" data-q="今天過得怎麼樣？跟我聊聊">💬 今天過得怎麼樣？</button>
+    <button class="chip" data-q="幫我一起想個方案，先問我想解決什麼問題">💡 幫我一起想個方案</button>
+    <button class="chip" data-q="我們上次聊到的重點是什麼？請根據對話紀錄和記憶，接著繼續">&lt;/&gt; 昨天那個 Bug 繼續</button>
+    <button class="chip" data-q="看看我今天的任務有哪些">☑ 看看今天任務</button>
+   </div>
+  </div>
+ </div>
+</section>
+<section class="view" id="v-mem">
+ <div class="h2">記憶</div><div class="dim">說「記住…」會存在這裡；聊了幾輪之後，我也會自動整理重點存進來（標「自動」）。</div>
+ <div class="add"><input id="memIn" placeholder="手動新增一則記憶"><button id="memAdd">新增</button></div>
+ <div class="btns"><button class="btn" id="sumNow">立即整理對話重點</button></div>
+ <div id="memList"></div>
+</section>
+<section class="view" id="v-res">
+ <div class="h2">研究</div>
+ <div class="add"><input id="resIn" placeholder="想查什麼？" enterkeyhint="search"><button id="resGo">研究</button></div>
+ <div class="dim" id="resMode"></div>
+ <div class="card" id="resCard" style="display:none"><div id="resOut"></div><div id="resSrc"></div>
+  <div class="btns"><button class="btn" id="resSay">🔊 唸給我聽</button><button class="btn" id="resMem">存成記憶</button></div></div>
+</section>
+<section class="view" id="v-task">
+ <div class="h2">任務</div><div class="dim">可以直接說「幫我新增任務：…」</div>
+ <div class="add"><input id="taskIn" placeholder="新增任務"><button id="taskAdd">新增</button></div>
+ <div id="taskList"></div>
+</section>
+<section class="view" id="v-dev">
+ <div class="h2">裝置</div>
+ <div class="card"><div class="row"><span>A 電腦</span><span class="dim">未連線</span></div></div>
+ <div class="card"><div class="row"><span>B 電腦</span><span class="dim">未連線</span></div></div>
+ <div class="dim">之後會透過 Telegram Bot 轉接，在 A/B 電腦安裝執行程式後才能控制，這一版尚未包含。</div>
+</section>
+</main>
+<div class="dock" id="dock">
+ <div class="typebar" id="typebar"><input id="txt" placeholder="輸入訊息" enterkeyhint="send"><button id="send">送出</button></div>
+ <div class="mic">
+  <button class="sm" id="kb" aria-label="鍵盤">⌨</button>
+  <button class="big" id="mic" aria-label="長按說話">🎙</button>
+  <button class="sm" id="spk" aria-label="語音回覆開關">🔊</button>
+ </div>
+ <div class="hint" id="hint">長按開始說話</div>
+</div>
+<nav id="nav">
+ <button data-v="mem"><b>🗄</b>記憶</button>
+ <button data-v="res"><b>🔍</b>研究</button>
+ <button data-v="task"><b>📋</b>任務</button>
+ <button data-v="dev"><b>🖥</b>裝置</button>
+</nav>
+
+<div class="modal" id="setModal" role="dialog" aria-label="設定">
+ <div class="row" style="margin-bottom:10px"><b style="font-size:18px">設定</b><button class="btn" id="setClose">關閉</button></div>
+ <div class="card">
+  <label for="cfgKey">Gemini API Key</label>
+  <input type="password" id="cfgKey" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="貼上你的 API Key">
+  <div class="chk"><input type="checkbox" id="cfgShow"><label for="cfgShow" style="margin:0">顯示 Key</label></div>
+  <div class="dim" style="margin-top:6px">Key 只存在這支手機的瀏覽器裡，不會寫進程式碼。到 aistudio.google.com 免費申請，不用綁信用卡。</div>
+  <label for="cfgModel">模型名稱</label>
+  <input type="text" id="cfgModel" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <div class="dim" style="margin-top:6px">預設 gemini-3.8-flash。若 Google 改版、出現「找不到模型」，在這裡改名稱即可。</div>
+  <div class="chk"><input type="checkbox" id="cfgSearch"><label for="cfgSearch" style="margin:0">研究時使用 Google 搜尋</label></div>
+  <div class="dim" style="margin-top:6px">免費方案不能用 Google 搜尋，要開啟付費帳單才行，建議先不要勾。</div>
+  <div class="btns"><button class="btn pri" id="setSave">儲存</button></div>
+ </div>
+ <div class="card">
+  <b>備份</b>
+  <div class="dim">匯出記憶、任務和對話紀錄（不含 API Key）。換手機或 Safari 資料被清掉時，可以匯入還原。</div>
+  <div class="btns"><button class="btn" id="expBtn">匯出備份</button><button class="btn" id="impBtn">匯入備份</button><input type="file" id="impFile" accept=".json,application/json" hidden></div>
+ </div>
+ <div class="card">
+  <b>對話</b>
+  <div class="btns"><button class="btn" id="clrHist">清除對話紀錄</button></div>
+  <div class="dim">只清對話，記憶和任務會保留。</div>
+ </div>
+ <div class="dim" style="text-align:center">AI 夥伴 v2（2026-12-07）</div>
+</div>
+<div class="toast" id="toast"></div>
+</div>
+<script>
+"use strict";
+const $=s=>document.querySelector(s);
+const API="https://generativelanguage.googleapis.com/v1beta/models/";
+const DEF_MODEL="gemini-3.8-flash";
+const S={tasks:[],mems:[],hist:[],since:0,speak:true,busy:false,cfg:{key:"",model:DEF_MODEL,search:false},lastRes:""};
+
+/* ---------- 儲存 ---------- */
+function getJ(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}}
+function setJ(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
+function load(){
+ S.tasks=getJ("aip_t",[]);
+ S.mems=getJ("aip_m",[]).map(m=>typeof m==="string"?{t:m}:m).filter(m=>m&&m.t);
+ S.hist=getJ("aip_h",[]);S.since=getJ("aip_s",0);
+ S.cfg=Object.assign(S.cfg,getJ("aip_cfg",{}));if(!S.cfg.model)S.cfg.model=DEF_MODEL;
+ S.speak=getJ("aip_spk",true);
+}
+function save(){setJ("aip_t",S.tasks);setJ("aip_m",S.mems)}
+function saveHist(){S.hist=trimHist(S.hist,30);setJ("aip_h",S.hist);setJ("aip_s",S.since)}
+if(navigator.storage&&navigator.storage.persist){navigator.storage.persist().catch(()=>{})}
+
+function toast(t){const e=$("#toast");e.textContent=t;e.classList.add("on");clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove("on"),2400)}
+function show(v){document.querySelectorAll(".view").forEach(x=>x.classList.toggle("on",x.id==="v-"+v));document.querySelectorAll("#nav button").forEach(b=>b.classList.toggle("on",b.dataset.v===v));$("#dock").style.display=v==="home"?"":"none";if(v==="res")resMode()}
+document.querySelectorAll("#nav button").forEach(b=>b.onclick=()=>show(b.dataset.v));
+$("#menu").onclick=()=>show("home");
+
+/* ---------- 任務 / 記憶 ---------- */
+function renderTasks(){const l=$("#taskList");l.textContent="";if(!S.tasks.length){l.innerHTML='<div class="dim">目前沒有任務</div>';return}
+ S.tasks.forEach((t,i)=>{const d=document.createElement("div");d.className="card row"+(t.done?" done":"");const s=document.createElement("span");s.textContent=t.title;s.style.flex="1";const c=document.createElement("button");c.textContent=t.done?"↩":"✓";c.setAttribute("aria-label",t.done?"改回未完成":"完成");c.onclick=()=>{t.done=!t.done;save();renderTasks()};const x=document.createElement("button");x.textContent="✕";x.setAttribute("aria-label","刪除");x.onclick=()=>{S.tasks.splice(i,1);save();renderTasks()};d.append(s,c,x);l.append(d)})}
+function renderMems(){const l=$("#memList");l.textContent="";if(!S.mems.length){l.innerHTML='<div class="dim">還沒有記憶</div>';return}
+ S.mems.slice().reverse().forEach(m=>{const d=document.createElement("div");d.className="card row";const s=document.createElement("span");s.textContent=m.t;s.style.flex="1";if(m.auto){const g=document.createElement("span");g.className="tag";g.textContent="自動";s.append(g)}const x=document.createElement("button");x.textContent="✕";x.setAttribute("aria-label","刪除");x.onclick=()=>{const i=S.mems.indexOf(m);if(i>=0)S.mems.splice(i,1);save();renderMems()};d.append(s,x);l.append(d)})}
+function addTask(t){t=(t||"").trim();if(!t)return false;S.tasks.push({title:t,done:false});save();renderTasks();return true}
+function addMem(m,auto){m=(m||"").trim();if(!m)return false;if(S.mems.some(x=>x.t===m))return false;S.mems.push(auto?{t:m,auto:true}:{t:m});save();renderMems();return true}
+$("#taskAdd").onclick=()=>{if(addTask($("#taskIn").value))$("#taskIn").value=""};
+$("#memAdd").onclick=()=>{if(addMem($("#memIn").value))$("#memIn").value=""};
+
+/* ---------- Gemini ---------- */
+async function gem(body){
+ if(!S.cfg.key){const e=new Error("nokey");e.code="nokey";throw e}
+ let r;
+ try{r=await fetch(API+encodeURIComponent(S.cfg.model||DEF_MODEL)+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":S.cfg.key},body:JSON.stringify(body)})}
+ catch(e){const x=new Error("net");x.code="net";throw x}
+ const j=await r.json().catch(()=>({}));
+ if(!r.ok){const e=new Error((j.error&&j.error.message)||("HTTP "+r.status));e.status=r.status;throw e}
+ return j}
+function errMsg(e){
+ if(e.code==="nokey")return "還沒設定 Gemini API Key，請按右上角 ⚙ 填入。";
+ if(e.code==="net")return "網路連不上，請確認手機有網路再試一次。";
+ const m=String(e.message||"");
+ if(e.status===429)return "免費額度暫時用完，或問得太頻繁，請等一下再試。";
+ if(e.status===400&&/api key/i.test(m))return "API Key 不正確，請到設定重新貼上。";
+ if(e.status===400&&/search|grounding/i.test(m))return "Google 搜尋需要付費帳單，請到設定取消勾選「使用 Google 搜尋」。";
+ if(e.status===403)return "這把 API Key 沒有權限，請確認 Key 是否正確。";
+ if(e.status===404)return "找不到模型「"+S.cfg.model+"」，請到設定確認模型名稱。";
+ if(e.status>=500)return "Google 那邊暫時忙線，請稍後再試。";
+ return "出了點問題："+m}
+function partsText(parts){return (parts||[]).filter(p=>typeof p.text==="string"&&!p.thought).map(p=>p.text).join("").trim()}
+function cleanText(t){return t.replace(/\*\*|__|`+/g,"").replace(/^#+\s*/gm,"").replace(/^\s*[\*\-]\s+/gm,"・")}
+function trimHist(h,n){let a=h.slice(-n);while(a.length&&!(a[0].role==="user"&&a[0].parts&&a[0].parts.some(p=>typeof p.text==="string")))a.shift();return a}
+function nowTW(){try{return new Date().toLocaleString("zh-TW",{timeZone:"Asia/Taipei",dateStyle:"full",timeStyle:"short"})}catch(e){return new Date().toString()}}
+function sysText(){
+ return "你是「AI 夥伴」，使用者的專屬語音助手，叫他「兄弟」。一律使用繁體中文，語氣像親近的夥伴，回答精簡口語、適合朗讀，不要使用 Markdown 符號。"+
+ "你可以用工具新增任務、完成任務、記住事情。使用者要你記住或新增任務時，必須呼叫工具，不要只口頭答應。"+
+ "你目前不能上網搜尋即時資料、不能做圖、不能控制電腦；被要求時誠實說還沒接上，可以建議他到「研究」分頁。不知道的事不要編造。"+
+ "\n\n【現在時間】"+nowTW()+
+ "\n\n【已存記憶】\n"+(S.mems.slice(-60).map(m=>"・"+m.t).join("\n")||"（無）")+
+ "\n\n【目前任務】\n"+(S.tasks.map(t=>(t.done?"[完成] ":"[待辦] ")+t.title).join("\n")||"（無）")}
+const TOOLS=[{functionDeclarations:[
+ {name:"add_task",description:"新增一則待辦任務",parameters:{type:"object",properties:{title:{type:"string",description:"任務內容"}},required:["title"]}},
+ {name:"complete_task",description:"把含有關鍵字的待辦任務標為完成",parameters:{type:"object",properties:{keyword:{type:"string",description:"任務中的關鍵字"}},required:["keyword"]}},
+ {name:"remember",description:"把一件關於使用者的事存入長期記憶",parameters:{type:"object",properties:{fact:{type:"string",description:"要記住的事，一句話"}},required:["fact"]}}
+]}];
+function runTool(name,a){
+ if(name==="add_task"){if(addTask(a.title)){bubble("act","✓ 已新增任務："+a.title);return "已新增"}return "內容是空的"}
+ if(name==="complete_task"){const k=String(a.keyword||"");const t=S.tasks.find(x=>!x.done&&k&&x.title.includes(k));if(!t)return "找不到含有「"+k+"」的待辦任務";t.done=true;save();renderTasks();bubble("act","✓ 已完成："+t.title);return "已完成："+t.title}
+ if(name==="remember"){if(addMem(a.fact)){bubble("act","✓ 已記住："+a.fact);return "已記住"}return "這件事已經記過了"}
+ return "沒有這個工具"}
+
+/* ---------- 對話 ---------- */
+let pending=null;
+function bubble(cls,t){const d=document.createElement("div");d.className="msg "+cls;d.textContent=t;if(cls==="act"&&pending&&pending.isConnected)$("#log").insertBefore(d,pending);else $("#log").append(d);$("#log").scrollTop=1e9;return d}
+function orb(c){$("#orb").className="orb"+(c?" "+c:"")}
+function compact(){$("#chatBox").classList.add("has");$("#homeExtra").style.display="none"}
+async function ask(text,voice){
+ if(S.busy)return;S.busy=true;compact();
+ bubble("u",text);const a=bubble("a","…");pending=a;orb("think");
+ const mark=S.hist.length;
+ S.hist.push({role:"user",parts:[{text}]});
+ try{
+  let out="";
+  for(let step=0;step<5;step++){
+   const j=await gem({systemInstruction:{parts:[{text:sysText()}]},contents:trimHist(S.hist,24),tools:TOOLS});
+   const c=j.candidates&&j.candidates[0];
+   if(!c||!c.content||!c.content.parts){out=(j.promptFeedback&&j.promptFeedback.blockReason)?"這個問題我沒辦法回答。":"我沒想到要說什麼，換個方式問看看？";break}
+   const parts=c.content.parts;S.hist.push({role:"model",parts});
+   const calls=parts.filter(p=>p.functionCall);
+   if(!calls.length){out=partsText(parts);break}
+   S.hist.push({role:"user",parts:calls.map(p=>{const fc=p.functionCall;const fr={name:fc.name,response:{result:runTool(fc.name,fc.args||{})}};if(fc.id)fr.id=fc.id;return {functionResponse:fr}})});
+  }
+  out=cleanText(out||"好，已處理。");a.textContent=out;orb("");
+  S.since++;saveHist();
+  if(voice||S.speak)say(out);
+  if(S.since>=6)summarize(false);
+ }catch(e){S.hist.length=mark;a.textContent=errMsg(e);a.classList.add("err");orb("");if(e.code==="nokey")openSet()}
+pending=null;S.busy=false}
+
+/* ---------- 自動整理重點（自主學習） ---------- */
+let summing=false;
+async function summarize(manual){
+ if(summing||!S.cfg.key)return;
+ const lines=S.hist.slice(-30).map(m=>{const t=partsText(m.parts);return t?(m.role==="user"?"使用者：":"AI：")+t:""}).filter(Boolean);
+ if(lines.length<2){if(manual)toast("對話太少，還沒有重點可以整理");return}
+ summing=true;
+ try{
+  const prompt="以下是使用者和 AI 的對話。請找出值得長期記住、關於使用者本人的事實（例如喜好、習慣、計畫、身邊的人、專案、做過的決定）。"+
+   "規則：只列使用者自己說出口的，不要推測；不要記一次性的閒聊；不要重複「現有記憶」已經有的；每則一句繁體中文；最多 5 則；沒有就回傳空陣列。"+
+   "只輸出 JSON 字串陣列。\n\n【現有記憶】\n"+(S.mems.map(m=>m.t).join("\n")||"（無）")+"\n\n【對話】\n"+lines.join("\n");
+  const j=await gem({contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{responseMimeType:"application/json"}});
+  const c=j.candidates&&j.candidates[0];let arr=[];
+  try{arr=JSON.parse(partsText(c&&c.content&&c.content.parts)||"[]")}catch(e){}
+  let n=0;if(Array.isArray(arr))arr.slice(0,5).forEach(f=>{if(typeof f==="string"&&addMem(f,true))n++});
+  S.since=0;setJ("aip_s",0);
+  if(manual||n)toast(n?"已自動記住 "+n+" 個重點":"這段對話沒有新的重點");
+ }catch(e){if(manual)toast(errMsg(e))}
+ summing=false}
+$("#sumNow").onclick=()=>summarize(true);
+document.addEventListener("visibilitychange",()=>{if(document.hidden&&S.since>=2)summarize(false)});
+
+/* ---------- 研究 ---------- */
+function resMode(){$("#resMode").textContent=S.cfg.search?"目前模式：Google 搜尋（需付費帳單）":"目前模式：AI 自身知識（免費，不是即時資料，最新消息可能不準）"}
+async function research(){
+ const q=$("#resIn").value.trim();if(!q||S.busy)return;S.busy=true;
+ $("#resCard").style.display="";$("#resOut").textContent="研究中…";$("#resSrc").textContent="";
+ try{
+  const body={contents:[{role:"user",parts:[{text:"請用繁體中文、口語清楚地研究並整理這個問題，先給結論，再條列重點；不確定的地方直接說不確定，不要編造。\n問題："+q}]}]};
+  if(S.cfg.search)body.tools=[{google_search:{}}];
+  const j=await gem(body);
+  const c=j.candidates&&j.candidates[0];
+  const out=cleanText(partsText(c&&c.content&&c.content.parts)||"沒有找到結果。");
+  $("#resOut").textContent=out;S.lastRes=out;
+  const chunks=(c&&c.groundingMetadata&&c.groundingMetadata.groundingChunks)||[];
+  const seen=new Set();
+  chunks.forEach(k=>{const w=k.web;if(!w||!w.uri||seen.has(w.uri))return;seen.add(w.uri);if(!/^https:\/\//.test(w.uri))return;const a=document.createElement("a");a.href=w.uri;a.target="_blank";a.rel="noopener noreferrer";a.textContent="🔗 "+(w.title||w.uri);$("#resSrc").append(a)});
+ }catch(e){$("#resOut").textContent=errMsg(e);S.lastRes=""}
+ S.busy=false}
+$("#resGo").onclick=research;$("#resIn").onkeydown=e=>{if(e.key==="Enter")research()};
+$("#resSay").onclick=()=>{if(S.lastRes)say(S.lastRes,true)};
+$("#resMem").onclick=()=>{const q=$("#resIn").value.trim();if(!S.lastRes)return;addMem((q?"研究「"+q+"」：":"")+S.lastRes.slice(0,120));toast("已存成記憶")};
+
+/* ---------- 語音 ---------- */
+let zhVoice=null;
+function pickVoice(){if(!window.speechSynthesis)return;const v=speechSynthesis.getVoices();zhVoice=v.find(x=>/zh[-_]TW/i.test(x.lang))||v.find(x=>/zh/i.test(x.lang))||null}
+if(window.speechSynthesis){pickVoice();speechSynthesis.onvoiceschanged=pickVoice}
+let ttsReady=false;
+function unlockTTS(){if(ttsReady||!window.speechSynthesis)return;ttsReady=true;try{const u=new SpeechSynthesisUtterance(" ");u.volume=0;speechSynthesis.speak(u)}catch(e){}}
+function say(t,force){if((!S.speak&&!force)||!window.speechSynthesis)return;speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t.replace(/[*#`]/g,""));u.lang="zh-TW";if(zhVoice)u.voice=zhVoice;u.onstart=()=>orb("talk");u.onend=u.onerror=()=>orb("");speechSynthesis.speak(u)}
+document.querySelectorAll(".chip").forEach(c=>c.onclick=()=>{unlockTTS();ask(c.dataset.q,false)});
+$("#kb").onclick=()=>{const t=$("#typebar");t.classList.toggle("on");if(t.classList.contains("on"))$("#txt").focus()};
+function sendTxt(){unlockTTS();const v=$("#txt").value.trim();if(v){$("#txt").value="";ask(v,false)}}
+$("#send").onclick=sendTxt;$("#txt").onkeydown=e=>{if(e.key==="Enter")sendTxt()};
+function spkUI(){$("#spk").textContent=S.speak?"🔊":"🔇"}
+$("#spk").onclick=()=>{S.speak=!S.speak;setJ("aip_spk",S.speak);spkUI();if(!S.speak&&window.speechSynthesis)speechSynthesis.cancel();toast(S.speak?"語音回覆：開":"語音回覆：關")};
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null,got="",holding=false;
+function start(){if(S.busy)return;unlockTTS();
+ if(!SR){toast("這個瀏覽器不支援語音辨識，請改用鍵盤");$("#typebar").classList.add("on");return}
+ if(location.protocol!=="https:"&&location.hostname!=="localhost"){toast("語音需要 https 網址，請從 GitHub Pages 開啟");return}
+ if(window.speechSynthesis)speechSynthesis.cancel();got="";holding=true;rec=new SR();rec.lang="zh-TW";rec.interimResults=true;rec.continuous=true;
+ rec.onresult=e=>{let t="";for(const r of e.results)t+=r[0].transcript;got=t;$("#hint").textContent=t};
+ rec.onerror=e=>{$("#hint").textContent=(e.error==="not-allowed"||e.error==="service-not-allowed")?"請允許麥克風與語音辨識權限":"沒聽清楚，再試一次";stopUI()};
+ rec.onend=()=>{rec=null;stopUI();const t=got.trim();got="";if(t)ask(t,true);else if(!/權限|再試/.test($("#hint").textContent))$("#hint").textContent="長按開始說話"};
+ try{rec.start();$("#mic").classList.add("rec");orb("listen");$("#hint").textContent="聽著…放開就送出"}catch(e){stopUI()}}
+function stopUI(){$("#mic").classList.remove("rec");if(!S.busy)orb("")}
+function end(){if(!holding)return;holding=false;if(rec){try{rec.stop()}catch(e){}}}
+const m=$("#mic");m.addEventListener("pointerdown",e=>{e.preventDefault();try{m.setPointerCapture(e.pointerId)}catch(x){}start()});["pointerup","pointercancel"].forEach(ev=>m.addEventListener(ev,end));
+m.addEventListener("contextmenu",e=>e.preventDefault());
+
+/* ---------- 設定 / 備份 ---------- */
+function openSet(){$("#cfgKey").value=S.cfg.key||"";$("#cfgModel").value=S.cfg.model||DEF_MODEL;$("#cfgSearch").checked=!!S.cfg.search;$("#cfgShow").checked=false;$("#cfgKey").type="password";$("#setModal").classList.add("on")}
+function closeSet(){$("#setModal").classList.remove("on")}
+$("#gear").onclick=openSet;$("#setClose").onclick=closeSet;
+$("#cfgShow").onchange=e=>{$("#cfgKey").type=e.target.checked?"text":"password"};
+$("#setSave").onclick=()=>{S.cfg.key=$("#cfgKey").value.trim();S.cfg.model=$("#cfgModel").value.trim()||DEF_MODEL;S.cfg.search=$("#cfgSearch").checked;setJ("aip_cfg",S.cfg);resMode();closeSet();toast(S.cfg.key?"設定已儲存":"已儲存，但還沒填 API Key")};
+$("#expBtn").onclick=async()=>{
+ const data={app:"AI夥伴",v:2,at:new Date().toISOString(),tasks:S.tasks,mems:S.mems,hist:S.hist};
+ const d=new Date(),p=n=>String(n).padStart(2,"0");
+ const name="AI夥伴_備份_"+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+"_"+p(d.getHours())+p(d.getMinutes())+".json";
+ const blob=new Blob([JSON.stringify(data,null,1)],{type:"application/json"});
+ try{const f=new File([blob],name,{type:"application/json"});if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:name});return}}catch(e){if(e&&e.name==="AbortError")return}
+ const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)};
+$("#impBtn").onclick=()=>$("#impFile").click();
+$("#impFile").onchange=async e=>{const f=e.target.files&&e.target.files[0];e.target.value="";if(!f)return;
+ try{const d=JSON.parse(await f.text());if(!d||!Array.isArray(d.mems)||!Array.isArray(d.tasks))throw 0;
+  if(!confirm("匯入會用備份取代目前的記憶、任務和對話紀錄，確定嗎？"))return;
+  S.mems=d.mems.map(m=>typeof m==="string"?{t:m}:m).filter(m=>m&&m.t);S.tasks=d.tasks.filter(t=>t&&t.title);S.hist=Array.isArray(d.hist)?d.hist:[];
+  save();saveHist();renderMems();renderTasks();restoreLog();toast("匯入完成")}
+ catch(x){toast("這不是 AI 夥伴的備份檔")}};
+$("#clrHist").onclick=()=>{if(!confirm("確定清除對話紀錄？記憶和任務會保留。"))return;S.hist=[];S.since=0;saveHist();$("#log").textContent="";$("#chatBox").classList.remove("has");$("#homeExtra").style.display="";toast("對話紀錄已清除")};
+
+/* ---------- 啟動 ---------- */
+function restoreLog(){$("#log").textContent="";const last=S.hist.slice(-10);let any=false;
+ last.forEach(m=>{const t=partsText(m.parts);if(!t)return;bubble(m.role==="user"?"u":"a",m.role==="user"?t:cleanText(t));any=true});
+ if(any)compact()}
+load();spkUI();renderTasks();renderMems();restoreLog();show("home");
+if(!S.cfg.key)setTimeout(()=>{openSet();toast("第一次使用，請先填入 Gemini API Key")},400);
+</script>
+</body>
+</html>
