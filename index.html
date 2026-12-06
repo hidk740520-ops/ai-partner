@@ -156,9 +156,22 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--glow2);outline-
   <label for="cfgModel">模型名稱</label>
   <input type="text" id="cfgModel" autocomplete="off" autocapitalize="off" spellcheck="false">
   <div class="dim" style="margin-top:6px">預設 gemini-3.8-flash。若 Google 改版、出現「找不到模型」，在這裡改名稱即可。</div>
+  <label for="cfgTts">朗讀聲音</label>
+  <select id="cfgTts" style="width:100%;background:var(--bg);border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:10px;font-size:16px"></select>
+  <div class="btns"><button class="btn" data-preset="yujie">御姐</button><button class="btn" data-preset="normal">標準</button><button class="btn" data-preset="lively">活潑</button><button class="btn pri" id="ttsTry">▶ 試聽</button></div>
+  <label for="cfgRate">語速：<span id="rateV"></span></label>
+  <input type="range" id="cfgRate" min="0.6" max="1.6" step="0.05" style="width:100%">
+  <label for="cfgPitch">音調（越左越低沉）：<span id="pitchV"></span></label>
+  <input type="range" id="cfgPitch" min="0.5" max="1.5" step="0.05" style="width:100%">
+  <div class="dim" style="margin-top:6px">想要更自然的女聲：iPhone「設定 → 輔助使用 → 朗讀內容 → 聲音 → 中文（台灣）」下載「美佳（加強版）」，下載後回來這裡選它。</div>
   <label for="cfgVoice">語音辨識方式</label>
   <select id="cfgVoice" style="width:100%;background:var(--bg);border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:10px;font-size:16px"><option value="gemini">Gemini 辨識（推薦，穩定）</option><option value="iphone">iPhone 內建辨識（較快，但常卡住）</option></select>
   <div class="dim" style="margin-top:6px">Gemini 辨識：錄完音交給 Gemini 轉文字，多 1～3 秒但不會卡。</div>
+  <label for="cfgAsr">辨識準確度</label>
+  <select id="cfgAsr" style="width:100%;background:var(--bg);border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:10px;font-size:16px"><option value="accurate">準確優先（推薦）</option><option value="fast">速度優先</option></select>
+  <label for="cfgVocab">常用詞（地名、店名、人名，用逗號分開）</label>
+  <textarea id="cfgVocab" rows="3" placeholder="例如：大同市場, 新思力, 松山機場" style="width:100%;background:var(--bg);border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:10px;font-size:16px;font-family:inherit"></textarea>
+  <div class="dim" style="margin-top:6px">常被聽錯的詞加在這裡，辨識會優先用這些字。</div>
   <div class="chk"><input type="checkbox" id="cfgSearch"><label for="cfgSearch" style="margin:0">研究時使用 Google 搜尋</label></div>
   <div class="dim" style="margin-top:6px">免費方案不能用 Google 搜尋，要開啟付費帳單才行，建議先不要勾。</div>
   <div class="btns"><button class="btn pri" id="setSave">儲存</button></div>
@@ -173,7 +186,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--glow2);outline-
   <div class="btns"><button class="btn" id="clrHist">清除對話紀錄</button></div>
   <div class="dim">只清對話，記憶和任務會保留。</div>
  </div>
- <div class="dim" style="text-align:center">AI 夥伴 v2.8（2026-12-07）</div>
+ <div class="dim" style="text-align:center">AI 夥伴 v3.0（2026-12-07）</div>
 </div>
 <div class="toast" id="toast"></div>
 </div>
@@ -300,6 +313,11 @@ function twToUTC(t){// "2026-12-08T09:00" 視為台灣時間
 function z(d){return d.toISOString().replace(/[-:]/g,"").replace(/\.\d{3}/,"")}
 function ymd(t){return String(t).slice(0,10).replace(/-/g,"")}
 function icsEsc(x){return String(x||"").replace(/\\/g,"\\\\").replace(/\n/g,"\\n").replace(/([,;])/g,"\\$1")}
+function openIcs(ics,title){
+ try{const url=URL.createObjectURL(new Blob([ics],{type:"text/calendar;charset=utf-8"}));
+  const a=document.createElement("a");a.href=url;a.download=(String(title||"event").replace(/[^\w\u4e00-\u9fff-]+/g,"_").slice(0,30)||"event")+"_"+Date.now()+".ics";
+  document.body.append(a);a.click();setTimeout(()=>{a.remove();URL.revokeObjectURL(url)},60000)}
+ catch(e){location.href="data:text/calendar;charset=utf-8,"+enc(ics)}}
 function toolEvent(a){
  const title=(a.title||"").trim();if(!title)return "缺少標題";
  const allDay=!!a.all_day||!/T|\s\d/.test(String(a.start||""));
@@ -316,7 +334,7 @@ function toolEvent(a){
  const g="https://calendar.google.com/calendar/render?action=TEMPLATE&text="+enc(title)+"&dates="+gd+(a.location?"&location="+enc(a.location):"")+(a.notes?"&details="+enc(a.notes):"")+"&ctz=Asia/Taipei";
  const when=allDay?String(a.start).slice(0,10)+"（整天）":String(a.start).replace("T"," ")+(a.end?" ～ "+String(a.end).slice(11,16):"");
  card("📅 "+title,when+(a.location?"\n📍 "+a.location:"")+(rem&&!allDay?"\n⏰ 提前 "+rem+" 分鐘提醒":""),[
-  {label:"加入 iPhone 行事曆",href:"data:text/calendar;charset=utf-8,"+enc(ics),download:"event.ics"},
+  {label:"加入 iPhone 行事曆",onclick:()=>openIcs(ics,title)},
   {label:"加入 Google 日曆",href:g}]);
  return "已做好行程卡片，請使用者點按鈕加入行事曆（網頁無法自動寫入行事曆）"}
 function toolNav(a){
@@ -469,7 +487,9 @@ function pickVoice(){if(!window.speechSynthesis)return;const v=speechSynthesis.g
 if(window.speechSynthesis){pickVoice();speechSynthesis.onvoiceschanged=pickVoice}
 let ttsReady=false;
 function unlockTTS(){if(ttsReady||!window.speechSynthesis)return;ttsReady=true;try{const u=new SpeechSynthesisUtterance(" ");u.volume=0;speechSynthesis.speak(u)}catch(e){}}
-function say(t,force){if((!S.speak&&!force)||!window.speechSynthesis)return;speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t.replace(/[*#`]/g,""));u.lang="zh-TW";if(zhVoice)u.voice=zhVoice;u.onstart=()=>orb("talk");u.onend=u.onerror=()=>orb("");speechSynthesis.speak(u)}
+function ttsVoice(){if(!window.speechSynthesis)return null;const v=speechSynthesis.getVoices();return (S.cfg.tts&&v.find(x=>x.voiceURI===S.cfg.tts))||zhVoice}
+function say(t,force,opt){if((!S.speak&&!force)||!window.speechSynthesis)return;speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t.replace(/[*#`]/g,""));u.lang="zh-TW";const v=ttsVoice();if(v){try{u.voice=v;u.lang=v.lang}catch(e){}}
+ const o=opt||S.cfg;u.rate=+o.rate||1;u.pitch=+o.pitch||1;u.onstart=()=>orb("talk");u.onend=u.onerror=()=>orb("");speechSynthesis.speak(u)}
 document.querySelectorAll(".chip").forEach(c=>c.onclick=()=>{unlockTTS();ask(c.dataset.q,false)});
 $("#kb").onclick=()=>{const t=$("#typebar");t.classList.toggle("on");if(t.classList.contains("on"))$("#txt").focus()};
 function sendTxt(){unlockTTS();const v=$("#txt").value.trim();if(v){$("#txt").value="";ask(v,false)}}
@@ -532,13 +552,21 @@ async function gStart(){
 function gClean(){G.on=false;try{G.pr&&(G.pr.onaudioprocess=null,G.pr.disconnect())}catch(e){}try{G.src&&G.src.disconnect()}catch(e){}
  try{G.stream&&G.stream.getTracks().forEach(t=>t.stop())}catch(e){}try{G.ctx&&G.ctx.close()}catch(e){}
  G.pr=G.src=G.stream=G.ctx=null;stopUI()}
+function asrPrompt(){
+ const vocab=(S.cfg.vocab||"").split(/[,，、\n]/).map(x=>x.trim()).filter(Boolean).slice(0,80);
+ const memo=S.mems.slice(-30).map(m=>m.t).join("；");
+ return "把這段語音逐字轉成繁體中文文字。說話的人在台灣，口音是台灣國語，可能夾雜台語。內容常有台灣地名、路名、市場、捷運站、店名、人名，請依台灣實際存在的名稱判斷同音字（例如「大同」不要寫成「大龍」）。"+
+  (vocab.length?"\n使用者常用詞（聽起來相近時優先用這些）："+vocab.join("、"):"")+
+  (memo?"\n參考背景（只用來判斷專有名詞，不要輸出）："+memo:"")+
+  "\n只輸出聽到的內容，不要回答問題、不要加任何說明或引號。如果沒有清楚的人聲，只輸出：（無）"}
 async function gStop(send,msg){if(!G.on)return;const chunks=G.chunks,rate=G.ctx?G.ctx.sampleRate:48000,heard=G.heard;gClean();
  if(!send||!chunks.length){hint(msg||IDLE);return}
  if(!heard){hint("沒聽到聲音，再點一下重新說");return}
  hint("辨識中…");orb("think");
  try{const data=b64(toWav(chunks,rate));
-  const body={contents:[{role:"user",parts:[{inlineData:{mimeType:"audio/wav",data}},{text:"把這段語音逐字轉成繁體中文文字（台灣用語）。只輸出聽到的內容，不要回答問題、不要加任何說明或引號。如果沒有清楚的人聲，只輸出：（無）"}]}]};
-  let j;try{j=await gem1(FALLBACK_MODEL,body)}catch(e){if(e.status===400||e.status===401||e.status===403)throw e;j=await gem1(S.cfg.model||DEF_MODEL,body)}
+  const body={contents:[{role:"user",parts:[{inlineData:{mimeType:"audio/wav",data}},{text:asrPrompt()}]}]};
+  const fast=S.cfg.asr==="fast";const first=fast?FALLBACK_MODEL:DEF_MODEL,second=fast?DEF_MODEL:FALLBACK_MODEL;
+  let j;try{j=await gem1(first,body)}catch(e){if(e.status===400||e.status===401||e.status===403)throw e;j=await gem1(second,body)}
   const c=j.candidates&&j.candidates[0];const t=(partsText(c&&c.content&&c.content.parts)||"").replace(/^[「"]|[」"]$/g,"").trim();
   orb("");
   if(!t||/^[（(]無[)）]$/.test(t)){hint("沒聽清楚，再點一下重新說");return}
@@ -552,11 +580,24 @@ m.addEventListener("click",e=>{e.preventDefault();if((S.cfg.voice||"gemini")==="
 m.addEventListener("contextmenu",e=>e.preventDefault());
 
 /* ---------- 設定 / 備份 ---------- */
-function openSet(){$("#cfgKey").value=S.cfg.key||"";$("#cfgModel").value=S.cfg.model||DEF_MODEL;$("#cfgSearch").checked=!!S.cfg.search;$("#cfgVoice").value=S.cfg.voice||"gemini";$("#cfgShow").checked=false;$("#cfgKey").type="password";$("#setModal").classList.add("on")}
+const PRESET={yujie:{rate:0.92,pitch:0.78},normal:{rate:1,pitch:1},lively:{rate:1.12,pitch:1.2}};
+function femaleScore(v){const n=(v.name+" "+v.voiceURI).toLowerCase();let sc=0;if(/meijia|美佳|tingting|婷婷|sinji|善怡|yu-shu|female|女/.test(n))sc+=5;if(/enhanced|premium|加強|高品質/.test(n))sc+=3;if(/zh[-_]tw/i.test(v.lang))sc+=2;if(/eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley|male|男/.test(n))sc-=4;return sc}
+function fillVoices(){const sel=$("#cfgTts");if(!sel||!window.speechSynthesis)return;const vs=speechSynthesis.getVoices().filter(v=>/^(zh|cmn|yue)/i.test(v.lang));
+ sel.textContent="";const d=document.createElement("option");d.value="";d.textContent="自動（中文台灣）";sel.append(d);
+ vs.sort((a,b)=>femaleScore(b)-femaleScore(a)).forEach(v=>{const o=document.createElement("option");o.value=v.voiceURI;o.textContent=v.name+"（"+v.lang+"）";sel.append(o)});
+ sel.value=S.cfg.tts||""}
+function rpUI(){$("#rateV").textContent=(+$("#cfgRate").value).toFixed(2);$("#pitchV").textContent=(+$("#cfgPitch").value).toFixed(2)}
+function openSet(){fillVoices();$("#cfgRate").value=S.cfg.rate||1;$("#cfgPitch").value=S.cfg.pitch||1;rpUI();$("#cfgKey").value=S.cfg.key||"";$("#cfgModel").value=S.cfg.model||DEF_MODEL;$("#cfgSearch").checked=!!S.cfg.search;$("#cfgVoice").value=S.cfg.voice||"gemini";$("#cfgAsr").value=S.cfg.asr||"accurate";$("#cfgVocab").value=S.cfg.vocab||"";$("#cfgShow").checked=false;$("#cfgKey").type="password";$("#setModal").classList.add("on")}
 function closeSet(){$("#setModal").classList.remove("on")}
-$("#gear").onclick=openSet;$("#setClose").onclick=closeSet;
+$("#gear").onclick=openSet;
+if(window.speechSynthesis)speechSynthesis.addEventListener&&speechSynthesis.addEventListener("voiceschanged",()=>{if($("#setModal").classList.contains("on"))fillVoices()});
+$("#cfgRate").oninput=rpUI;$("#cfgPitch").oninput=rpUI;
+document.querySelectorAll("[data-preset]").forEach(b=>b.onclick=()=>{const p=PRESET[b.dataset.preset];$("#cfgRate").value=p.rate;$("#cfgPitch").value=p.pitch;rpUI();
+ if(b.dataset.preset==="yujie"&&!$("#cfgTts").value){const sel=$("#cfgTts");if(sel.options.length>1)sel.selectedIndex=1}
+ $("#ttsTry").click()});
+$("#ttsTry").onclick=()=>{unlockTTS();const keep=S.cfg.tts;S.cfg.tts=$("#cfgTts").value;say("兄弟，我在。今天想聊什麼？",true,{rate:$("#cfgRate").value,pitch:$("#cfgPitch").value});S.cfg.tts=keep};$("#setClose").onclick=closeSet;
 $("#cfgShow").onchange=e=>{$("#cfgKey").type=e.target.checked?"text":"password"};
-$("#setSave").onclick=()=>{unlockTTS();S.cfg.key=$("#cfgKey").value.trim();S.cfg.model=$("#cfgModel").value.trim()||DEF_MODEL;S.cfg.search=$("#cfgSearch").checked;S.cfg.voice=$("#cfgVoice").value;setJ("aip_cfg",S.cfg);resMode();closeSet();toast(S.cfg.key?"設定已儲存":"已儲存，但還沒填 API Key")};
+$("#setSave").onclick=()=>{unlockTTS();S.cfg.key=$("#cfgKey").value.trim();S.cfg.model=$("#cfgModel").value.trim()||DEF_MODEL;S.cfg.search=$("#cfgSearch").checked;S.cfg.voice=$("#cfgVoice").value;S.cfg.tts=$("#cfgTts").value;S.cfg.rate=+$("#cfgRate").value;S.cfg.pitch=+$("#cfgPitch").value;S.cfg.asr=$("#cfgAsr").value;S.cfg.vocab=$("#cfgVocab").value.trim();setJ("aip_cfg",S.cfg);resMode();closeSet();toast(S.cfg.key?"設定已儲存":"已儲存，但還沒填 API Key")};
 $("#expBtn").onclick=async()=>{
  const data={app:"AI夥伴",v:2,at:new Date().toISOString(),tasks:S.tasks,mems:S.mems,hist:S.hist};
  const d=new Date(),p=n=>String(n).padStart(2,"0");
