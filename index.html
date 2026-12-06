@@ -164,7 +164,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--glow2);outline-
   <div class="btns"><button class="btn" id="clrHist">清除對話紀錄</button></div>
   <div class="dim">只清對話，記憶和任務會保留。</div>
  </div>
- <div class="dim" style="text-align:center">AI 夥伴 v2.1（2026-12-07）</div>
+ <div class="dim" style="text-align:center">AI 夥伴 v2.3（2026-12-07）</div>
 </div>
 <div class="toast" id="toast"></div>
 </div>
@@ -207,12 +207,17 @@ $("#memAdd").onclick=()=>{if(addMem($("#memIn").value))$("#memIn").value=""};
 /* ---------- Gemini ---------- */
 const FALLBACK_MODEL="gemini-3.5-flash-lite";
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let noThinkCfg=false;
 async function gem1(model,body){
- let r;
- try{r=await fetch(API+encodeURIComponent(model)+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":S.cfg.key},body:JSON.stringify(body)})}
- catch(e){const x=new Error("net");x.code="net";throw x}
- const j=await r.json().catch(()=>({}));
- if(!r.ok){const e=new Error((j.error&&j.error.message)||("HTTP "+r.status));e.status=r.status;throw e}
+ let r;const ctl=new AbortController();const tm=setTimeout(()=>ctl.abort(),35000);
+ let b=body;
+ if(!noThinkCfg&&/gemini-3/.test(model)){b=Object.assign({},body);b.generationConfig=Object.assign({},body.generationConfig||{},{thinkingConfig:{thinkingLevel:"low"}})}
+ try{r=await fetch(API+encodeURIComponent(model)+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":S.cfg.key},body:JSON.stringify(b),signal:ctl.signal})}
+ catch(e){clearTimeout(tm);const x=new Error(e&&e.name==="AbortError"?"timeout":"net");x.code=e&&e.name==="AbortError"?"timeout":"net";if(x.code==="timeout")x.status=504;throw x}
+ const j=await r.json().catch(()=>({}));clearTimeout(tm);
+ if(!r.ok){const m=(j.error&&j.error.message)||("HTTP "+r.status);
+  if(r.status===400&&/thinking/i.test(m)&&!noThinkCfg){noThinkCfg=true;return gem1(model,body)}
+  const e=new Error(m);e.status=r.status;throw e}
  return j}
 async function gem(body){
  if(!S.cfg.key){const e=new Error("nokey");e.code="nokey";throw e}
@@ -222,13 +227,14 @@ async function gem(body){
  for(const m of models){
   for(let t=0;t<2;t++){
    try{const j=await gem1(m,body);if(m!==main)toast("主模型忙線，已改用備用模型");return j}
-   catch(e){last=e;const busy=e.status>=500||e.status===429;if(!busy)throw e;await sleep(1200)}
+   catch(e){last=e;const busy=e.status>=500||e.status===429||e.code==="net";if(!busy)throw e;await sleep(1200)}
   }
  }
  throw last}
 function errMsg(e){
  if(e.code==="nokey")return "還沒設定 Gemini API Key，請按右上角 ⚙ 填入。";
  if(e.code==="net")return "網路連不上，請確認手機有網路再試一次。";
+ if(e.code==="timeout")return "等太久沒有回應（超過 35 秒），已自動放棄，請再說一次。";
  const m=String(e.message||"");
  if(e.status===429)return "免費額度暫時用完，或問得太頻繁，請等一下再試（代碼 429）。";
  if(e.status===400&&/api key/i.test(m))return "API Key 不正確，請到設定重新貼上。";
@@ -266,7 +272,7 @@ function orb(c){$("#orb").className="orb"+(c?" "+c:"")}
 function compact(){$("#chatBox").classList.add("has");$("#homeExtra").style.display="none"}
 async function ask(text,voice){
  if(S.busy)return;S.busy=true;compact();
- bubble("u",text);const a=bubble("a","…");pending=a;orb("think");
+ bubble("u",text);const a=bubble("a","思考中…");pending=a;orb("think");const t0=Date.now();const tick=setInterval(()=>{if(a.textContent.startsWith("思考中"))a.textContent="思考中… "+Math.round((Date.now()-t0)/1000)+" 秒"},1000);
  const mark=S.hist.length;
  S.hist.push({role:"user",parts:[{text}]});
  try{
@@ -285,7 +291,7 @@ async function ask(text,voice){
   if(voice||S.speak)say(out);
   if(S.since>=6)summarize(false);
  }catch(e){S.hist.length=mark;a.textContent=errMsg(e);a.classList.add("err");orb("");if(e.code==="nokey")openSet()}
-pending=null;S.busy=false}
+clearInterval(tick);pending=null;S.busy=false}
 
 /* ---------- 自動整理重點（自主學習） ---------- */
 let summing=false;
@@ -344,16 +350,21 @@ $("#send").onclick=sendTxt;$("#txt").onkeydown=e=>{if(e.key==="Enter")sendTxt()}
 function spkUI(){$("#spk").textContent=S.speak?"🔊":"🔇"}
 $("#spk").onclick=()=>{S.speak=!S.speak;setJ("aip_spk",S.speak);spkUI();if(!S.speak&&window.speechSynthesis)speechSynthesis.cancel();toast(S.speak?"語音回覆：開":"語音回覆：關")};
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null,got="",holding=false;
-function start(){if(S.busy)return;unlockTTS();
+function start(){if(S.busy||rec)return;
  if(!SR){toast("這個瀏覽器不支援語音辨識，請改用鍵盤");$("#typebar").classList.add("on");return}
  if(location.protocol!=="https:"&&location.hostname!=="localhost"){toast("語音需要 https 網址，請從 GitHub Pages 開啟");return}
- if(window.speechSynthesis)speechSynthesis.cancel();got="";holding=true;rec=new SR();rec.lang="zh-TW";rec.interimResults=true;rec.continuous=true;
+ if(window.speechSynthesis)speechSynthesis.cancel();got="";holding=true;
+ try{rec=new SR()}catch(e){toast("語音辨識無法啟動，請改用鍵盤");return}
+ rec.lang="zh-TW";rec.interimResults=true;rec.continuous=false;rec.maxAlternatives=1;
  rec.onresult=e=>{let t="";for(const r of e.results)t+=r[0].transcript;got=t;$("#hint").textContent=t};
- rec.onerror=e=>{$("#hint").textContent=(e.error==="not-allowed"||e.error==="service-not-allowed")?"請允許麥克風與語音辨識權限":"沒聽清楚，再試一次";stopUI()};
- rec.onend=()=>{rec=null;stopUI();const t=got.trim();got="";if(t)ask(t,true);else if(!/權限|再試/.test($("#hint").textContent))$("#hint").textContent="長按開始說話"};
- try{rec.start();$("#mic").classList.add("rec");orb("listen");$("#hint").textContent="聽著…放開就送出"}catch(e){stopUI()}}
+ rec.onerror=e=>{const c=e.error||"";
+  if(c==="aborted")return;
+  $("#hint").textContent=(c==="not-allowed"||c==="service-not-allowed")?"請到 iPhone 設定允許 Safari 使用麥克風與語音辨識（"+c+"）":c==="no-speech"?"沒聽到聲音，請按住後再說話（no-speech）":c==="network"?"語音辨識需要網路，請確認連線（network）":"沒聽清楚，再試一次（"+c+"）";
+  stopUI()};
+ rec.onend=()=>{rec=null;holding=false;stopUI();const t=got.trim();got="";if(t)ask(t,true);else if($("#hint").textContent==="聽著…放開就送出")$("#hint").textContent="長按開始說話"};
+ try{rec.start();$("#mic").classList.add("rec");orb("listen");$("#hint").textContent="聽著…放開就送出"}catch(e){rec=null;stopUI();$("#hint").textContent="語音辨識無法啟動，請再試一次"}}
 function stopUI(){$("#mic").classList.remove("rec");if(!S.busy)orb("")}
-function end(){if(!holding)return;holding=false;if(rec){try{rec.stop()}catch(e){}}}
+function end(){if(!holding)return;holding=false;if(rec){setTimeout(()=>{if(rec){try{rec.stop()}catch(e){}}},350)}}
 const m=$("#mic");m.addEventListener("pointerdown",e=>{e.preventDefault();try{m.setPointerCapture(e.pointerId)}catch(x){}start()});["pointerup","pointercancel"].forEach(ev=>m.addEventListener(ev,end));
 m.addEventListener("contextmenu",e=>e.preventDefault());
 
@@ -362,7 +373,7 @@ function openSet(){$("#cfgKey").value=S.cfg.key||"";$("#cfgModel").value=S.cfg.m
 function closeSet(){$("#setModal").classList.remove("on")}
 $("#gear").onclick=openSet;$("#setClose").onclick=closeSet;
 $("#cfgShow").onchange=e=>{$("#cfgKey").type=e.target.checked?"text":"password"};
-$("#setSave").onclick=()=>{S.cfg.key=$("#cfgKey").value.trim();S.cfg.model=$("#cfgModel").value.trim()||DEF_MODEL;S.cfg.search=$("#cfgSearch").checked;setJ("aip_cfg",S.cfg);resMode();closeSet();toast(S.cfg.key?"設定已儲存":"已儲存，但還沒填 API Key")};
+$("#setSave").onclick=()=>{unlockTTS();S.cfg.key=$("#cfgKey").value.trim();S.cfg.model=$("#cfgModel").value.trim()||DEF_MODEL;S.cfg.search=$("#cfgSearch").checked;setJ("aip_cfg",S.cfg);resMode();closeSet();toast(S.cfg.key?"設定已儲存":"已儲存，但還沒填 API Key")};
 $("#expBtn").onclick=async()=>{
  const data={app:"AI夥伴",v:2,at:new Date().toISOString(),tasks:S.tasks,mems:S.mems,hist:S.hist};
  const d=new Date(),p=n=>String(n).padStart(2,"0");
@@ -383,6 +394,7 @@ $("#clrHist").onclick=()=>{if(!confirm("確定清除對話紀錄？記憶和任�
 function restoreLog(){$("#log").textContent="";const last=S.hist.slice(-10);let any=false;
  last.forEach(m=>{const t=partsText(m.parts);if(!t)return;bubble(m.role==="user"?"u":"a",m.role==="user"?t:cleanText(t));any=true});
  if(any)compact()}
+document.addEventListener("click",e=>{if(!e.target.closest("#mic"))unlockTTS()},true);
 load();spkUI();renderTasks();renderMems();restoreLog();show("home");
 if(!S.cfg.key)setTimeout(()=>{openSet();toast("第一次使用，請先填入 Gemini API Key")},400);
 </script>
