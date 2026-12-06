@@ -186,7 +186,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--glow2);outline-
   <div class="btns"><button class="btn" id="clrHist">清除對話紀錄</button></div>
   <div class="dim">只清對話，記憶和任務會保留。</div>
  </div>
- <div class="dim" style="text-align:center">AI 夥伴 v3.0（2026-12-07）</div>
+ <div class="dim" style="text-align:center">AI 夥伴 v3.1（2026-12-07）</div>
 </div>
 <div class="toast" id="toast"></div>
 </div>
@@ -241,18 +241,19 @@ async function gem1(model,body){
   if(r.status===400&&/thinking/i.test(m)&&!noThinkCfg){noThinkCfg=true;return gem1(model,body)}
   const e=new Error(m);e.status=r.status;throw e}
  return j}
-async function gem(body){
+const EXTRA_MODEL="gemini-3.1-flash-lite";
+function chain(first){return [...new Set([first,FALLBACK_MODEL,EXTRA_MODEL,DEF_MODEL])]}
+async function gemChain(models,body){
  if(!S.cfg.key){const e=new Error("nokey");e.code="nokey";throw e}
- const main=S.cfg.model||DEF_MODEL;
- const models=main===FALLBACK_MODEL?[main]:[main,FALLBACK_MODEL];
  let last;
  for(const m of models){
   for(let t=0;t<2;t++){
-   try{const j=await gem1(m,body);if(m!==main)toast("主模型忙線，已改用備用模型");return j}
-   catch(e){last=e;const busy=e.status>=500||e.status===429||e.code==="net";if(!busy)throw e;if(e.code==="timeout")break;await sleep(1200)}
+   try{const j=await gem1(m,body);if(m!==models[0])toast("主模型忙線，已改用 "+m);return j}
+   catch(e){last=e;const busy=e.status>=500||e.status===429||e.code==="net"||e.status===404;if(!busy)throw e;if(e.code==="timeout"||e.status===404||e.status===429)break;await sleep(1500)}
   }
  }
  throw last}
+async function gem(body){return gemChain(chain(S.cfg.model||DEF_MODEL),body)}
 function errMsg(e){
  if(e.code==="nokey")return "還沒設定 Gemini API Key，請按右上角 ⚙ 填入。";
  if(e.code==="net")return "網路連不上，請確認手機有網路再試一次。";
@@ -282,10 +283,16 @@ const WMO={0:"晴",1:"大致晴朗",2:"局部多雲",3:"陰",45:"霧",48:"霧淞
 async function getJSON(u){const r=await fetch(u);if(!r.ok)throw new Error("HTTP "+r.status);return r.json()}
 function myPos(){return new Promise((ok,no)=>{if(!navigator.geolocation)return no(new Error("nogeo"));navigator.geolocation.getCurrentPosition(p=>ok({lat:p.coords.latitude,lon:p.coords.longitude,name:"目前位置"}),e=>no(new Error("geo:"+e.code)),{timeout:10000,maximumAge:600000})})}
 async function findPlace(q){
- const tries=[q,q.replace(/[市縣區鄉鎮]$/,""),q.replace(/^台/,"臺"),q.replace(/^臺/,"台")];
- for(const t of [...new Set(tries)]){if(!t)continue;
+ q=q.replace(/\s+/g,"");
+ try{const j=await getJSON("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&accept-language=zh-TW&countrycodes=tw&q="+encodeURIComponent(q));
+  if(j&&j.length)return {lat:+j[0].lat,lon:+j[0].lon,name:q}}catch(e){}
+ try{const j=await getJSON("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&accept-language=zh-TW&q="+encodeURIComponent(q));
+  if(j&&j.length)return {lat:+j[0].lat,lon:+j[0].lon,name:q}}catch(e){}
+ const city=(q.match(/^(.{1,4}?[市縣])/)||[])[1];
+ const tries=[q,city,q.replace(/[市縣區鄉鎮]$/,""),city&&city.replace(/[市縣]$/,""),q.replace(/^台/,"臺"),q.replace(/^臺/,"台")].filter(Boolean);
+ for(const t of [...new Set(tries)]){
   const j=await getJSON("https://geocoding-api.open-meteo.com/v1/search?count=1&language=zh&name="+encodeURIComponent(t));
-  if(j.results&&j.results.length){const r=j.results[0];return {lat:r.latitude,lon:r.longitude,name:[r.name,r.admin1,r.country].filter(Boolean).join("，")}}}
+  if(j.results&&j.results.length){const r=j.results[0];return {lat:r.latitude,lon:r.longitude,name:t===q?q:q+"（以"+t+"為準）"}}}
  return null}
 async function weather(place){
  let loc=null;
@@ -565,9 +572,9 @@ async function gStop(send,msg){if(!G.on)return;const chunks=G.chunks,rate=G.ctx?
  hint("辨識中…");orb("think");
  try{const data=b64(toWav(chunks,rate));
   const body={contents:[{role:"user",parts:[{inlineData:{mimeType:"audio/wav",data}},{text:asrPrompt()}]}]};
-  const fast=S.cfg.asr==="fast";const first=fast?FALLBACK_MODEL:DEF_MODEL,second=fast?DEF_MODEL:FALLBACK_MODEL;
-  let j;try{j=await gem1(first,body)}catch(e){if(e.status===400||e.status===401||e.status===403)throw e;j=await gem1(second,body)}
-  const c=j.candidates&&j.candidates[0];const t=(partsText(c&&c.content&&c.content.parts)||"").replace(/^[「"]|[」"]$/g,"").trim();
+  body.generationConfig={temperature:0};
+  const j=await gemChain(chain(S.cfg.asr==="fast"?FALLBACK_MODEL:DEF_MODEL),body);
+  const c=j.candidates&&j.candidates[0];const t=(partsText(c&&c.content&&c.content.parts)||"").replace(/^[「"]|[」"]$/g,"").replace(/([\u3000-\u9fff\uff00-\uffef])\s+(?=[\u3000-\u9fff\uff00-\uffef])/g,"$1").trim();
   orb("");
   if(!t||/^[（(]無[)）]$/.test(t)){hint("沒聽清楚，再點一下重新說");return}
   hint(IDLE);ask(t,true)}
